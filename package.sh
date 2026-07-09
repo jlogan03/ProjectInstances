@@ -14,8 +14,7 @@ if [[ ! -f src/sexpdata/sexpdata.py ]]; then
     exit 1
 fi
 
-short_sha="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-version="${VERSION:-1.3.3+local.${short_sha}}"
+version="${VERSION:-1.3.4}"
 output="${1:-dist/projectinstances-${version}.zip}"
 
 stage="$(mktemp -d)"
@@ -44,7 +43,7 @@ import sys
 metadata_path, version, install_size = sys.argv[1], sys.argv[2], int(sys.argv[3])
 
 metadata = {
-    "$schema": "https://go.kicad.org/pcm/schemas/v2",
+    "$schema": "https://go.kicad.org/pcm/schemas/v1",
     "name": "Project Instances",
     "description": "Import another KiCad project through the use of sheets",
     "description_full": (
@@ -59,10 +58,6 @@ metadata = {
             "github": "https://github.com/OfficialDyray"
         },
     },
-    "maintainer": {
-        "name": "local fork",
-        "contact": {},
-    },
     "license": "MIT",
     "resources": {
         "homepage": "https://github.com/OfficialDyray/ProjectInstances"
@@ -70,9 +65,8 @@ metadata = {
     "versions": [
         {
             "version": version,
-            "status": "development",
+            "status": "testing",
             "kicad_version": "10.0",
-            "runtime": "swig",
             "install_size": install_size,
         }
     ],
