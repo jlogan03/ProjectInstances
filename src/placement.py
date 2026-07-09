@@ -246,7 +246,8 @@ def copy_drawings(context: ReplicateContext):
         context.targetBoard.Add(newDrawing)
 
         # Set New Position
-        newDrawing.SetPosition(context.translate(sourceDrawing.GetPosition()))
+        # Move preserves compound drawing geometry; SetPosition jumbles dimensions.
+        newDrawing.Move(context.translate(sourceDrawing.GetPosition()) - sourceDrawing.GetPosition())
 
         # Drawings dont have .SetOrientation()
         # instead do a relative rotation
