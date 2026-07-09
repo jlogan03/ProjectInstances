@@ -188,9 +188,7 @@ def copy_footprint_fields(
 
     # Remove Existing footprint fields
     for targetField in targetFootprint.GetFields():
-        sourceField = sourceFootprint.GetFieldByName(
-            targetField.GetName()
-        )
+        sourceField = get_footprint_field_by_name(sourceFootprint, targetField.GetName())
         if not sourceField:
             logger.info("Field not found by name")
             continue
@@ -201,6 +199,19 @@ def copy_footprint_fields(
         )
 
     targetFootprint.SetReference(originalReference)
+
+
+def get_footprint_field_by_name(
+    footprint: pcbnew.FOOTPRINT,
+    fieldName: str
+):
+    if hasattr(footprint, "GetFieldByName"):
+        return footprint.GetFieldByName(fieldName)
+
+    if hasattr(footprint, "HasField") and not footprint.HasField(fieldName):
+        return None
+
+    return footprint.GetField(fieldName)
 
 
 def copy_footprint_data(
