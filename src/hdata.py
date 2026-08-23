@@ -243,6 +243,7 @@ class SheetInstance():
         netMap = enforce_position_footprints(replContext, fpTranslator)
 
         # Recreate Volatile items:
+        copy_board_only_footprints(replContext, netMap)
         copy_drawings(replContext)
         copy_traces  (replContext, netMap)
         copy_zones   (replContext, netMap) 
