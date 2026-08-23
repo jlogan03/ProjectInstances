@@ -1,3 +1,4 @@
+import inspect
 import logging
 import math
 from itertools import zip_longest
@@ -148,8 +149,12 @@ def footprintInBounds(footprint: pcbnew.FOOTPRINT):
         return False
     return True
 
+def footprintIsBoardOnly(footprint: pcbnew.FOOTPRINT):
+    # Footprints placed straight onto the sub-PCB (logos, graphics, hardware)
+    return not footprint.GetPath().AsString()
+
 def clear_volatile_items(group: pcbnew.PCB_GROUP):
-    """Remove all Traces, Drawings, Zones in a group."""
+    """Remove all Traces, Drawings, Zones and copied footprints in a group."""
     board = group.GetBoard()
 
     itemTypesToRemove = (
@@ -157,15 +162,21 @@ def clear_volatile_items(group: pcbnew.PCB_GROUP):
         pcbnew.PCB_TRACK, pcbnew.PCB_VIA, pcbnew.PCB_ARC,
         # Drawings
         pcbnew.PCB_SHAPE, pcbnew.PCB_TEXT, pcbnew.PCB_DIMENSION_BASE,
+        pcbnew.PCB_REFERENCE_IMAGE, pcbnew.PCB_TABLE, pcbnew.PCB_TARGET,
         # Zones
         pcbnew.ZONE
     )
 
     for item in list(group.GetItems()):
+        castItem = item.Cast()
 
         # Gets all drawings in a group
-        if isinstance(item.Cast(), itemTypesToRemove):
+        if isinstance(castItem, itemTypesToRemove):
             # Remove every drawing
+            board.RemoveNative(item)
+
+        # Remove the footprints that are board-only
+        elif isinstance(castItem, pcbnew.FOOTPRINT) and footprintIsBoardOnly(castItem):
             board.RemoveNative(item)
 
 
@@ -239,10 +250,16 @@ def copy_footprint_data(
     # Fields must be moved after the footprint
     copy_footprint_fields(sourceFootprint, targetFootprint, transform)
 
+def duplicate_board_item(sourceItem: pcbnew.BOARD_ITEM) -> pcbnew.BOARD_ITEM:
+    if "addToParentGroup" in inspect.signature(sourceItem.Duplicate).parameters:
+        return sourceItem.Duplicate(False).Cast()
+
+    return sourceItem.Duplicate()
+
 def copy_drawings(context: ReplicateContext):
     for sourceDrawing in context.sourceBoard.GetDrawings(): 
         
-        newDrawing = sourceDrawing.Duplicate()
+        newDrawing = duplicate_board_item(sourceDrawing)
         context.targetBoard.Add(newDrawing)
 
         transform_drawing(sourceDrawing, newDrawing, context)
@@ -290,7 +307,7 @@ def copy_traces(context: ReplicateContext, netMapping: dict):
         # Copy track to trk:
         # logger.info(f"{track} {type(track)} {track.GetStart()} -> {track.GetEnd()}")
         
-        newTrack = sourceTrack.Duplicate()
+        newTrack = duplicate_board_item(sourceTrack)
         context.targetBoard.Add(newTrack)
 
         sourceNetCode = sourceTrack.GetNetCode()
@@ -314,7 +331,7 @@ def copy_zones(context: ReplicateContext, netMapping: dict):
 
     for sourceZone in context.sourceBoard.Zones():
         
-        newZone = sourceZone.Duplicate()
+        newZone = duplicate_board_item(sourceZone)
 
         sourceNetCode = sourceZone.GetNetCode()
         newNetCode = netMapping.get(sourceNetCode, 0)
@@ -372,3 +389,34 @@ def enforce_position_footprints(
         context.move(targetFootprint)
     
     return footprintNetMapping
+
+
+def copy_board_only_footprints(context: ReplicateContext, netMapping: dict):
+    """Copy the footprints that only exist on the sub-PCB, such as logos.
+
+    Without a schematic symbol there is no footprint on the main board to move,
+    so these have to be duplicated over like traces and zones are.
+    """
+    for sourceFootprint in context.sourceBoard.GetFootprints():
+        if not footprintInBounds(sourceFootprint):
+            continue
+
+        if not footprintIsBoardOnly(sourceFootprint):
+            # enforce_position_footprints() moves the schematic ones instead
+            continue
+
+        newFootprint = duplicate_board_item(sourceFootprint)
+        context.targetBoard.Add(newFootprint)
+
+        # Uncommon on graphics, but a mounting hole may well have a pad on a
+        # net. The sub-PCB net codes mean nothing on the main board.
+        for sourcePad, newPad in zip(sourceFootprint.Pads(), newFootprint.Pads()):
+            newNetCode = netMapping.get(sourcePad.GetNetCode(), 0)
+            newPad.SetNet(context.targetBoard.FindNet(newNetCode))
+
+        # The duplicate already carries the source's flip, so unlike
+        # copy_footprint_data() only the placement has to be transformed.
+        newFootprint.SetPosition(context.translate(sourceFootprint.GetPosition()))
+        newFootprint.SetOrientation(context.orient(sourceFootprint.GetOrientation()))
+
+        context.move(newFootprint)
